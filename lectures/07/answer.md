@@ -115,7 +115,7 @@
 - API キーの渡し方：直接の疎通確認では環境変数 `GEMINI_API_KEY` をヘッダーに渡しました。Lambda 用には Secrets Manager の `simplechat/gemini-api-key` に保存し、Lambda の実行ロールから取得する実装にしました。キーの値は記録しません。
 - 観測した失敗と、その原因・修正の根拠：直接の疎通確認は HTTP 200、Lambda からの3回の呼び出しも成功し、失敗は未観測です。
 - 動作の結果（Lambda のログなど）：直接の1リクエストは `gemini-3.5-flash-lite` で HTTP 200、入力 9・出力 46・合計 55 tokens。Lambda の3回のログは同モデルで、入力/出力 tokens が 4/450、460/508、976/508、実行時間が 7610.15 ms、2249.04 ms、5076.46 ms でした。会話を続けると履歴が入力に加わり、入力 tokens が増えました。
-- 元に戻した結果（発展2 に進む場合。plan の最後の行と、ログの `Using model:`）：`Plan: 0 to add, 1 to change, 1 to destroy.` の plan を適用し、Lambda を `us.amazon.nova-lite-v1:0` に更新、Gemini 用 IAM ポリシーを削除しました。適用結果の `model_id` も `us.amazon.nova-lite-v1:0` です。復帰後、アプリから質問して回答が表示され、「Powered by Amazon Bedrock」の表示も確認しました。Lambda ログの `Using model:` は未確認です。Secrets Manager のシークレットは残っており、AWS の片付け時に削除します。
+- 元に戻した結果（発展2 に進む場合。plan の最後の行と、ログの `Using model:`）：`Plan: 0 to add, 1 to change, 1 to destroy.` の plan を適用し、Lambda を `us.amazon.nova-lite-v1:0` に更新、Gemini 用 IAM ポリシーを削除しました。適用結果の `model_id` も `us.amazon.nova-lite-v1:0` です。復帰後、アプリから質問して回答が表示され、「Powered by Amazon Bedrock」の表示も確認しました。Lambda ログの `Using model:` は未確認です。Secrets Manager のシークレットの削除状況は未確認です。
 
 ### 発展2 の記録
 
@@ -139,6 +139,6 @@
 <!-- 宿題まで書き終え、もう AWS を使わないと決めたときに片付けて、この欄を書いて push します。
      期限を過ぎても発展を続ける場合は「後で行う」を選んで予定の時期を書き、片付けたらこの欄を書き直して push します。 -->
 
-- 片付けの状況：済 / 後で行う（予定の時期：　　）
-- `terraform destroy` の最後の行：
-- state 用のバケットの削除（`delete-state-bucket.sh` の最後の行。バケット名に含まれるアカウント ID は伏せます）：
+- 片付けの状況：一部確認済み（Terraform リソースと state 用バケットは削除済み。Gemini 用シークレットは未確認）
+- `terraform destroy` の最後の行：Destroy complete! Resources: 36 destroyed.
+- state 用のバケットの削除（`delete-state-bucket.sh` の最後の行。バケット名に含まれるアカウント ID は伏せます）：バケット `<アカウント ID を伏せた名前>` を削除しました（Versions: 16 件、DeleteMarkers: 9 件を削除）
