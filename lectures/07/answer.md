@@ -42,7 +42,7 @@
       + environment {
           + variables = {
               + "MODEL_ID"                = "us.amazon.nova-lite-v1:0"
-              + "SHARED_BEDROCK_ROLE_ARN" = "arn:aws:iam::801829805030:role/simplechat-shared-bedrock"
+              + "SHARED_BEDROCK_ROLE_ARN" = "arn:aws:iam::<account-id>:role/simplechat-shared-bedrock"
             }
         }
 
@@ -81,17 +81,21 @@
 
 ```
 
-- 気づき・疑問：簡単に外部のサービスを用いるとアプリを作ることができることを知った。しかし、
+- 気づき・疑問：簡単に外部のサービスを用いるとアプリを作ることができることを知った。しかし、意外と性能は高くない印象を受けた
 
 ## 宿題
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：基礎 / 実装 / 発展1 / 発展2
-- やったこと：
+- どこまで進んだか：基礎 / 発展1（Gemini動作確認・Bedrock復帰後の画面確認済み）
+- やったこと：Gemini API の直接呼び出しと Lambda 経由の呼び出しを確認し、結果を記録後、課題の手順に沿って Bedrock に戻しました。
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
-- AI ツールを使った箇所と、自分で確かめた範囲：
-- 気づき・疑問：
+  - 動作：2026-12-04 06:50 UTC ごろ、`us.amazon.nova-lite-v1:0` で回答を確認しました。最初の記録では入力 2 tokens・出力 44 tokens、Lambda の実行時間は 2551.02 ms でした。ログには後続の会話も記録されています。
+  - 公開範囲：画面は CloudFront の公開 URL からアクセスできます。API Gateway の API はインターネットから到達できますが、Cognito の ID トークンが必要です。未ログインでの呼び出しは `{"message":"Unauthorized"}` でした。サインアップは無効で、`allowed_emails` に設定した利用者だけが招待されます。
+  - 構成：CloudFront（`aws_cloudfront_distribution.website`）から S3（`aws_s3_bucket.website`、`aws_s3_object.*`）の画面を配信します。Cognito（`aws_cognito_user_pool.chatbot`、`aws_cognito_user_pool_client.chatbot`、`aws_cognito_user.allowed`）で認証し、API Gateway（`aws_api_gateway_rest_api.chatbot`、`aws_api_gateway_authorizer.cognito`）から Lambda（`aws_lambda_function.chat`）を呼び出します。Lambda は Bedrock の Nova Lite を利用し、CloudWatch Logs（`aws_cloudwatch_log_group.chat_lambda`）に記録します。Terraform state は別の S3 バケットに保存します。現在は AWS 認証情報がなく `terraform state list` を再実行できていないため、保存済み plan と Terraform 定義からの対応付けです。
+  - 月額試算：月 20,000 回（利用者 100 人 × 1 日 10 回 × 20 日）と仮定します。最初の質問の実測値（入力 2・出力 44 tokens）と [Amazon Bedrock の料金ページ](https://aws.amazon.com/bedrock/pricing/) の us-east-1 の単価（入力 $0.06 / 100 万 tokens、出力 $0.24 / 100 万 tokens）を使うと、20,000 ×（2 × 0.06 + 44 × 0.24）÷ 1,000,000 = **約 $0.21 / 月**です。推論料金のみで、無料利用枠を差し引かず、Lambda・API Gateway・CloudFront・S3・CloudWatch Logs などの料金も含みません。会話を続けると履歴が入力に加わるため、実際のトークン数と料金は増えます。
+- AI ツールを使った箇所と、自分で確かめた範囲：AI を使って構成と料金の整理・試算を行いました。apply 結果、未ログイン時の API 応答、Lambda ログは演習時の記録に基づいています。
+- 気づき・疑問：画面を公開しても、Cognito と API Gateway の認証でチャットの利用を制限できる。会話履歴が毎回入力に含まれるため、会話が長くなるほど推論料金も増える。疑問：CloudFront や API Gateway など、推論以外の料金は実際の利用量でどの程度になるか。
 
 ### 実装 の記録
 
@@ -106,12 +110,12 @@
 
 <!-- 発展1 まで進んだら書きます。API キーは書きません。 -->
 
-- 接続先と、使ったモデル：
-- API の仕様（認証・リクエストとレスポンスの形）：
-- API キーの渡し方：
-- 観測した失敗と、その原因・修正の根拠：
-- 動作の結果（Lambda のログなど）：
-- 元に戻した結果（発展2 に進む場合。plan の最後の行と、ログの `Using model:`）：
+- 接続先と、使ったモデル：Gemini API（`gemini-3.5-flash-lite`）。
+- API の仕様（認証・リクエストとレスポンスの形）：`POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`。`x-goog-api-key` ヘッダーで認証し、`contents` と `generationConfig` を JSON で送ります。回答は `candidates[0].content.parts[*].text`、利用量は `usageMetadata` から読み取ります。
+- API キーの渡し方：直接の疎通確認では環境変数 `GEMINI_API_KEY` をヘッダーに渡しました。Lambda 用には Secrets Manager の `simplechat/gemini-api-key` に保存し、Lambda の実行ロールから取得する実装にしました。キーの値は記録しません。
+- 観測した失敗と、その原因・修正の根拠：直接の疎通確認は HTTP 200、Lambda からの3回の呼び出しも成功し、失敗は未観測です。
+- 動作の結果（Lambda のログなど）：直接の1リクエストは `gemini-3.5-flash-lite` で HTTP 200、入力 9・出力 46・合計 55 tokens。Lambda の3回のログは同モデルで、入力/出力 tokens が 4/450、460/508、976/508、実行時間が 7610.15 ms、2249.04 ms、5076.46 ms でした。会話を続けると履歴が入力に加わり、入力 tokens が増えました。
+- 元に戻した結果（発展2 に進む場合。plan の最後の行と、ログの `Using model:`）：`Plan: 0 to add, 1 to change, 1 to destroy.` の plan を適用し、Lambda を `us.amazon.nova-lite-v1:0` に更新、Gemini 用 IAM ポリシーを削除しました。適用結果の `model_id` も `us.amazon.nova-lite-v1:0` です。復帰後、アプリから質問して回答が表示され、「Powered by Amazon Bedrock」の表示も確認しました。Lambda ログの `Using model:` は未確認です。Secrets Manager のGemini用シークレットも片付け時に削除しました。
 
 ### 発展2 の記録
 
@@ -135,6 +139,6 @@
 <!-- 宿題まで書き終え、もう AWS を使わないと決めたときに片付けて、この欄を書いて push します。
      期限を過ぎても発展を続ける場合は「後で行う」を選んで予定の時期を書き、片付けたらこの欄を書き直して push します。 -->
 
-- 片付けの状況：済 / 後で行う（予定の時期：　　）
-- `terraform destroy` の最後の行：
-- state 用のバケットの削除（`delete-state-bucket.sh` の最後の行。バケット名に含まれるアカウント ID は伏せます）：
+- 片付けの状況：済（Terraform リソースと state 用バケットを削除し、Gemini 用シークレットを削除。AWS コンソールで残存リソースがないことを確認し、Codespace を停止）
+- `terraform destroy` の最後の行：Destroy complete! Resources: 36 destroyed.
+- state 用のバケットの削除（`delete-state-bucket.sh` の最後の行。バケット名に含まれるアカウント ID は伏せます）：バケット `<アカウント ID を伏せた名前>` を削除しました（Versions: 16 件、DeleteMarkers: 9 件を削除）
